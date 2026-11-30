@@ -5,9 +5,9 @@
 ARG PYTHON_IMAGE=python:3.12-slim
 FROM ${PYTHON_IMAGE}
 
-# v1.0.0. Change both together; the commit is what is actually built.
-ARG LIBRE_VERSION=v1.0.0
-ARG LIBRE_COMMIT=ac9b247bdedd0291b35754cfaf88297dbcc349a3
+# v1.2.0. Change both together; the commit is what is actually built.
+ARG LIBRE_VERSION=v1.2.0
+ARG LIBRE_COMMIT=8584d72a649fb78fdca26d57689fd0727ce35926
 ARG UV_VERSION=0.11.32
 
 ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 \

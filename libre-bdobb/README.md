@@ -83,13 +83,30 @@ It is plain request/response HTTP. WebSockets and streaming responses are not fo
 - Libre Terminal's own 28 curated dashboards are not in `apps.json` form, so BDOBB cannot import
   them. `apps.json` on the data port offers OpenBB's stock example apps; some of their cards name
   widgets this install does not have.
-- BDOBB's Statement view recognises Libre Terminal's Yahoo and SEC statements, but files many lines
-  under "Other": its line taxonomy is keyed to FMP and EODHD field names.
+- BDOBB v10 and later place Libre Terminal's Yahoo and SEC statement lines in sections natively.
+  An older BDOBB files many of them under "Other".
 - `newsfeed` widgets have no BDOBB renderer in the release this was tested against.
 - Libre Terminal supports Windows officially and calls Linux experimental. This recipe runs it on
   Linux in a container.
 
+## Without the guard (Libre Terminal 1.1 and later, same machine)
+
+Libre Terminal 1.1 added a setting that admits extra page origins. When Libre Terminal runs directly
+on the machine BDOBB runs on, start it with BDOBB's origins and point BDOBB at its own ports
+(6900 and 6950); no guard is needed:
+
+```sh
+TERMINAL_EXTRA_ORIGINS="tauri://localhost http://tauri.localhost" sh start.sh
+```
+
+Checked against 1.2.0: both origins are served and an origin not listed is refused on the data
+port. The guard is still what makes it reachable from a container, another machine or a tailnet,
+because Libre Terminal accepts only `127.0.0.1` and `localhost` as its host.
+
 ## Updating Libre Terminal
+
+This recipe pins 1.2.0. Its statement responses for the sixteen company and provider combinations
+BDOBB records were byte-for-byte those of 1.0.0.
 
 The build is pinned to one commit. To move, change `LIBRE_VERSION` and `LIBRE_COMMIT` together in
 the `Dockerfile` and rebuild. `guard/test_guard.py` runs offline:

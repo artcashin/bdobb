@@ -6,7 +6,7 @@ services:
       context: .
       args:
         PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim}
-    image: libre-bdobb:1.0.0
+    image: libre-bdobb:1.2.0
     restart: unless-stopped
     environment:
       # Extra host names BDOBB will use to reach this service (your tailnet name), comma-separated.
