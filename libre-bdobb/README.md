@@ -105,8 +105,8 @@ because Libre Terminal accepts only `127.0.0.1` and `localhost` as its host.
 
 ## Updating Libre Terminal
 
-This recipe pins 1.2.0. Its statement responses for the sixteen company and provider combinations
-BDOBB records were byte-for-byte those of 1.0.0.
+This recipe pins 1.2.0. Its statement responses for the 36 requests (four companies, two providers)
+BDOBB records were the same as those of 1.0.0.
 
 The build is pinned to one commit. To move, change `LIBRE_VERSION` and `LIBRE_COMMIT` together in
 the `Dockerfile` and rebuild. `guard/test_guard.py` runs offline:
