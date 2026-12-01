@@ -51,6 +51,14 @@ Copy `.env.example` to `.env`.
 - **API keys.** Free keys from FRED, EIA, BLS and Congress.gov add more U.S. data. Copy
   `api_keys.example.env` to `api_keys.env`, fill it in, set `LIBRE_API_KEYS_FILE=./api_keys.env`,
   and restart. The file is mounted read-only and never built into the image.
+- **Widgets that open in a frame.** Some widgets are whole pages that BDOBB shows in a frame:
+  TradingView Chart, Asset Info, Screener Builder, Relative Rotation Graph and the EIA browsers.
+  They stay blank ("Blank? The site may refuse to be embedded.") unless you set
+  `LIBRE_GUARD_FRAMES=1` and restart. It is off by default because a frame's request names no
+  origin: the guard cannot tell BDOBB's frame from one on any other page open in a browser on this
+  computer, so turning it on lets such a page frame these widgets too. That page cannot read what
+  it framed, and the widgets only read data. Only a frame's own page load is admitted; a script's
+  request without an allowed origin is still refused.
 - **A shared secret.** Set `LIBRE_GUARD_TOKEN`. In the BDOBB Connection set header name
   `X-Libre-Token` and the same value. Widgets that BDOBB shows in a frame cannot carry the header
   and will not load while a token is set.
@@ -85,7 +93,8 @@ It is plain request/response HTTP. WebSockets and streaming responses are not fo
   widgets this install does not have.
 - BDOBB v10 and later place Libre Terminal's Yahoo and SEC statement lines in sections natively.
   An older BDOBB files many of them under "Other".
-- `newsfeed` widgets have no BDOBB renderer in the release this was tested against.
+- Libre Terminal run without the guard (the next section) refuses framed widgets itself, and has
+  no setting for it.
 - Libre Terminal supports Windows officially and calls Linux experimental. This recipe runs it on
   Linux in a container.
 

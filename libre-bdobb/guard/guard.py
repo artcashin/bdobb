@@ -36,6 +36,8 @@ class Config:
         self.origins = csv(env.get("LIBRE_GUARD_ORIGINS", DESKTOP_ORIGINS))
         self.hosts = csv(env.get("LIBRE_GUARD_HOSTS", "localhost,127.0.0.1"))
         self.token = env.get("LIBRE_GUARD_TOKEN", "").strip()
+        # Off unless asked for: see framed() for what turning it on admits.
+        self.frames = env.get("LIBRE_GUARD_FRAMES", "").strip().lower() in {"1", "true", "yes", "on"}
         self.timeout = float(env.get("LIBRE_GUARD_TIMEOUT", "120"))
         self.upstream_host = env.get("LIBRE_GUARD_UPSTREAM_HOST", "127.0.0.1")
         # listen port -> Libre Terminal port
@@ -51,7 +53,20 @@ def hostname(host_header: str) -> str:
     return value.rsplit(":", 1)[0] if ":" in value else value
 
 
-def refusal(headers, config: Config) -> tuple[int, str] | None:
+def framed(method: str, headers) -> bool:
+    """A page loading this address into a frame: a GET navigation whose destination is a frame.
+
+    A frame's request carries no Origin, so the allow-list cannot tell BDOBB's page from any other
+    page open in a browser on this computer. Admitting it (LIBRE_GUARD_FRAMES) lets BDOBB show
+    Libre Terminal's embedded-page widgets, and equally lets another page frame them. That page
+    cannot read what it framed, and these are reads; it is still a choice, so it is off by default.
+    """
+    return (method in {"GET", "HEAD"}
+            and (headers.get("Sec-Fetch-Mode") or "").strip().lower() == "navigate"
+            and (headers.get("Sec-Fetch-Dest") or "").strip().lower() in {"iframe", "frame"})
+
+
+def refusal(headers, config: Config, method: str = "GET") -> tuple[int, str] | None:
     """Why this request is refused, or None when it may be forwarded."""
     if "*" not in config.hosts and hostname(headers.get("Host", "")) not in config.hosts:
         return 421, "This guard does not answer for that host name."
@@ -60,7 +75,8 @@ def refusal(headers, config: Config) -> tuple[int, str] | None:
         if origin.strip().lower() not in config.origins:
             return 403, "Refused: this origin is not on the guard's allow-list."
     elif (headers.get("Sec-Fetch-Site") or "").strip().lower() == "cross-site":
-        return 403, "Refused: cross-site request."
+        if not (config.frames and framed(method, headers)):
+            return 403, "Refused: cross-site request."
     if config.token:
         bearer = headers.get("Authorization", "")
         offered = headers.get("X-Libre-Token") or (bearer[7:] if bearer[:7].lower() == "bearer " else "")
@@ -85,7 +101,7 @@ def handler_for(config: Config, target_port: int):
                 self.wfile.write(body)
 
         def _forward(self):
-            refused = refusal(self.headers, config)
+            refused = refusal(self.headers, config, self.command)
             if refused:
                 return self._reply(*refused)
             try:
@@ -141,7 +157,7 @@ def main():
     serve(config, os.environ.get("LIBRE_GUARD_BIND", "0.0.0.0"))
     routes = ", ".join(f":{a} -> :{b}" for a, b in config.routes.items())
     print(f"guard listening ({routes}); origins: {sorted(config.origins)}; hosts: {sorted(config.hosts)}; "
-          f"token: {'required' if config.token else 'not set'}", flush=True)
+          f"token: {'required' if config.token else 'not set'}; frames: {'admitted' if config.frames else 'refused'}", flush=True)
     try:
         import signal
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))

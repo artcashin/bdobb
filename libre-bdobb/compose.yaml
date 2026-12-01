@@ -15,6 +15,8 @@ services:
       LIBRE_GUARD_ORIGINS: ${LIBRE_GUARD_ORIGINS:-tauri://localhost,http://tauri.localhost}
       # Optional shared secret; BDOBB sends it as the X-Libre-Token header.
       LIBRE_GUARD_TOKEN: ${LIBRE_GUARD_TOKEN:-}
+      # Set to 1 to let BDOBB show widgets that open in a frame. See the README before turning it on.
+      LIBRE_GUARD_FRAMES: ${LIBRE_GUARD_FRAMES:-}
     # This computer only. For other devices use the tailnet profile, not 0.0.0.0.
     ports:
       - "127.0.0.1:${LIBRE_DATA_PORT:-7900}:7900"

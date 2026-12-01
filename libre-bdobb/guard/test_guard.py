@@ -23,13 +23,18 @@ class Upstream(BaseHTTPRequestHandler):
         pass
 
 
+FRAME = {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "iframe"}
+
+
 class GuardTest(unittest.TestCase):
     token = ""
+    frames = ""
 
     def setUp(self):
         self.upstream = ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
         Thread(target=self.upstream.serve_forever, daemon=True).start()
         env = {"LIBRE_GUARD_HOSTS": "localhost,127.0.0.1,openbq.example.ts.net", "LIBRE_GUARD_TOKEN": self.token,
+               "LIBRE_GUARD_FRAMES": self.frames,
                "LIBRE_GUARD_DATA_PORT": "0", "TERMINAL_V5_PORT": str(self.upstream.server_port),
                "LIBRE_GUARD_VIEWS_PORT": "0", "TERMINAL_UI_PORT": str(self.upstream.server_port)}
         self.config = guard.Config(env)
@@ -69,6 +74,9 @@ class GuardTest(unittest.TestCase):
     def test_cross_site_request_without_origin_is_refused(self):
         self.assertEqual(self.get({"Sec-Fetch-Site": "cross-site"})[0].status, 403)
 
+    def test_a_framed_page_is_refused_unless_frames_are_admitted(self):
+        self.assertEqual(self.get(FRAME)[0].status, 403)
+
     def test_unknown_host_is_refused(self):
         self.assertEqual(self.get({"Host": "rebind.example:7900"})[0].status, 421)
 
@@ -79,6 +87,43 @@ class GuardTest(unittest.TestCase):
     def test_upstream_down_is_a_502(self):
         self.upstream.shutdown(); self.upstream.server_close()
         self.assertEqual(self.get()[0].status, 502)
+
+
+class FramesTest(GuardTest):
+    frames = "1"
+
+    def test_a_framed_page_is_forwarded_as_a_local_client(self):
+        response, body = self.get(FRAME, "/api/v1/yfinance/tv_widget/view?symbol=AAPL")
+        self.assertEqual(response.status, 200)
+        self.assertFalse([name for name in body["headers"] if name.startswith("sec-fetch")])
+
+    def test_only_a_frame_navigation_is_admitted(self):
+        for headers in ({"Sec-Fetch-Site": "cross-site"},                                   # says nothing of a frame
+                        {**FRAME, "Sec-Fetch-Mode": "cors"},                               # a script's fetch
+                        {**FRAME, "Sec-Fetch-Dest": "script"}, {**FRAME, "Sec-Fetch-Dest": "document"},
+                        {**FRAME, "Origin": "https://evil.example"}):                      # an Origin is still checked
+            self.assertEqual(self.get(headers)[0].status, 403, headers)
+        self.assertIsNotNone(guard.refusal({"Host": "127.0.0.1", **FRAME}, self.config, "POST"))
+        self.assertIsNone(guard.refusal({"Host": "127.0.0.1", **FRAME}, self.config, "GET"))
+
+    def test_a_framed_page_is_refused_unless_frames_are_admitted(self): pass   # admitted here
+
+
+class FramesWithTokenTest(GuardTest):
+    token = "s3cret-token"
+    frames = "1"
+
+    def test_a_frame_cannot_carry_the_token_so_it_is_not_waved_through(self):
+        self.assertEqual(self.get(FRAME)[0].status, 401)
+
+    def test_desktop_origin_is_forwarded_as_a_local_client(self): pass
+    def test_windows_desktop_origin_and_no_origin_pass(self): pass
+    def test_path_and_query_are_forwarded_unchanged(self): pass
+    def test_upstream_down_is_a_502(self): pass
+    def test_other_origins_are_refused(self): pass
+    def test_cross_site_request_without_origin_is_refused(self): pass
+    def test_unknown_host_is_refused(self): pass
+    def test_a_framed_page_is_refused_unless_frames_are_admitted(self): pass
 
 
 class TokenTest(GuardTest):
