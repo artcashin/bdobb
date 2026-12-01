@@ -1,5 +1,6 @@
 """Offline tests for the guard: python -m unittest discover -s guard"""
 import http.client
+import socket
 import json
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -96,6 +97,67 @@ class GuardTest(unittest.TestCase):
     def test_upstream_down_is_a_502(self):
         self.upstream.shutdown(); self.upstream.server_close()
         self.assertEqual(self.get()[0].status, 502)
+
+
+class SocketTest(unittest.TestCase):
+    """The upstream here is a bare socket: it answers a handshake with 101, then echoes."""
+
+    def setUp(self):
+        self.listener = socket.create_server(("127.0.0.1", 0))
+        self.seen = []
+
+        def serve():
+            try:
+                peer, _ = self.listener.accept()
+            except OSError:
+                return
+            with peer:
+                head = b""
+                while b"\r\n\r\n" not in head:
+                    head += peer.recv(4096)
+                self.seen.append(head.decode("latin-1"))
+                peer.sendall(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n")
+                while (data := peer.recv(4096)):
+                    peer.sendall(b"echo:" + data)
+
+        Thread(target=serve, daemon=True).start()
+        port = self.listener.getsockname()[1]
+        self.config = guard.Config({"LIBRE_GUARD_DATA_PORT": "0", "TERMINAL_V5_PORT": str(port), "LIBRE_GUARD_VIEWS_PORT": "0", "TERMINAL_UI_PORT": str(port)})
+        self.config.routes = {0: port}
+        self.server = guard.serve(self.config, "127.0.0.1")[0]
+
+    def tearDown(self):
+        self.server.shutdown(); self.server.server_close(); self.listener.close()
+
+    def handshake(self, origin):
+        host = f"127.0.0.1:{self.server.server_port}"
+        client = socket.create_connection(("127.0.0.1", self.server.server_port), timeout=10)
+        lines = [f"GET /ws/abc?x=1 HTTP/1.1", f"Host: {host}", "Upgrade: websocket", "Connection: Upgrade",
+                 "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==", "Sec-WebSocket-Version: 13", "Sec-Fetch-Site: same-origin"]
+        if origin:
+            lines.append(f"Origin: {origin.replace('SELF', 'http://' + host)}")
+        client.sendall(("\r\n".join(lines) + "\r\n\r\n").encode())
+        return client
+
+    def test_a_socket_from_a_page_the_guard_served_is_relayed_as_a_local_clients(self):
+        client = self.handshake("SELF")
+        self.assertIn(b"101 Switching Protocols", client.recv(4096))
+        client.sendall(b"ping")
+        self.assertEqual(client.recv(4096), b"echo:ping")
+        client.close()
+        head = self.seen[0].lower()
+        self.assertIn("get /ws/abc?x=1 http/1.1", head)
+        self.assertIn("upgrade: websocket", head)
+        self.assertIn("sec-websocket-key: dghlihnhbxbszsbub25jzq==", head)
+        self.assertIn(f"host: 127.0.0.1:{self.config.routes[0]}", head)
+        self.assertNotIn("origin:", head)
+        self.assertNotIn("sec-fetch", head)
+
+    def test_a_socket_from_another_origin_is_refused_before_anything_is_relayed(self):
+        client = self.handshake("https://evil.example")
+        self.assertIn(b" 403 ", client.recv(4096))
+        client.close()
+        self.assertEqual(self.seen, [])
 
 
 class FramesTest(GuardTest):

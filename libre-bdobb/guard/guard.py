@@ -13,6 +13,8 @@ import hmac
 import http.client
 import json
 import os
+import select
+import socket
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
@@ -22,6 +24,8 @@ DESKTOP_ORIGINS = "tauri://localhost,http://tauri.localhost"
 STRIP_REQUEST = {"host", "origin", "referer", "connection", "keep-alive", "proxy-connection", "upgrade",
                  "te", "trailer", "transfer-encoding", "sec-fetch-site", "sec-fetch-mode",
                  "sec-fetch-dest", "sec-fetch-user", "x-libre-token"}
+# A WebSocket handshake is forwarded with the same strips, except that it keeps what makes it one.
+WEBSOCKET_KEEP = {"connection", "upgrade"}
 # The upstream's CORS answers name its own page; the desktop app does not use CORS.
 STRIP_RESPONSE = {"connection", "keep-alive", "transfer-encoding", "content-length",
                   "access-control-allow-origin", "access-control-allow-credentials", "vary"}
@@ -107,6 +111,8 @@ def handler_for(config: Config, target_port: int):
             refused = refusal(self.headers, config, self.command)
             if refused:
                 return self._reply(*refused)
+            if (self.headers.get("Upgrade") or "").strip().lower() == "websocket":
+                return self._tunnel()
             try:
                 length = int(self.headers.get("Content-Length") or 0)
             except ValueError:
@@ -136,6 +142,44 @@ def handler_for(config: Config, target_port: int):
                     self.wfile.write(data)
             except OSError:          # the caller hung up before the answer was written
                 self.close_connection = True
+
+        def _tunnel(self):
+            """A WebSocket, admitted by the same checks: hand the handshake on as a local client's, then relay bytes.
+
+            The pages Libre Terminal serves for its framed widgets fetch their data over a socket to
+            the address they were loaded from. Nothing is read or changed after the handshake.
+            """
+            if self.command != "GET":
+                return self._reply(400, "A WebSocket handshake is a GET.")
+            lines = [f"GET {self.path} HTTP/1.1", f"Host: 127.0.0.1:{target_port}"]
+            for name, value in self.headers.items():
+                low = name.lower()
+                if low in WEBSOCKET_KEEP or low not in STRIP_REQUEST:
+                    if low == "authorization" and config.token and value[:7].lower() == "bearer ":
+                        continue
+                    lines.append(f"{name}: {value}")
+            try:
+                upstream = socket.create_connection((config.upstream_host, target_port), timeout=config.timeout)
+            except OSError as error:
+                return self._reply(502, f"Libre Terminal did not answer: {type(error).__name__}.")
+            self.close_connection = True
+            client = self.connection
+            try:
+                upstream.sendall(("\r\n".join(lines) + "\r\n\r\n").encode("latin-1"))
+                upstream.settimeout(None)
+                while True:
+                    ready, _, _ = select.select([client, upstream], [], [], 3600)
+                    if not ready:          # an hour of silence in both directions
+                        break
+                    for source in ready:
+                        data = source.recv(65536)
+                        if not data:
+                            return
+                        (upstream if source is client else client).sendall(data)
+            except OSError:
+                pass
+            finally:
+                upstream.close()
 
         do_GET = do_HEAD = do_POST = do_PUT = do_DELETE = _forward
 

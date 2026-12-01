@@ -59,6 +59,8 @@ Copy `.env.example` to `.env`.
   computer, so turning it on lets such a page frame these widgets too. That page cannot read what
   it framed, and the widgets only read data. Only a frame's own page load is admitted; a script's
   request without an allowed origin is still refused.
+  Those pages then call back to the guard's own address, including over a WebSocket for their
+  data; the guard relays both, under the same host and origin checks.
 - **A shared secret.** Set `LIBRE_GUARD_TOKEN`. In the BDOBB Connection set header name
   `X-Libre-Token` and the same value. Widgets that BDOBB shows in a frame cannot carry the header
   and will not load while a token is set.
