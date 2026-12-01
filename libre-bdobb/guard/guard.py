@@ -72,7 +72,10 @@ def refusal(headers, config: Config, method: str = "GET") -> tuple[int, str] | N
         return 421, "This guard does not answer for that host name."
     origin = headers.get("Origin")
     if origin is not None:
-        if origin.strip().lower() not in config.origins:
+        # A page the guard itself served (a framed widget) calls back to the address it was loaded
+        # from: that is the same origin, and the Host it names has just been checked.
+        own = {f"{scheme}://{headers.get('Host', '').strip().lower()}" for scheme in ("http", "https")}
+        if origin.strip().lower() not in config.origins | own:
             return 403, "Refused: this origin is not on the guard's allow-list."
     elif (headers.get("Sec-Fetch-Site") or "").strip().lower() == "cross-site":
         if not (config.frames and framed(method, headers)):

@@ -67,6 +67,15 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(self.get({"Origin": "http://tauri.localhost"})[0].status, 200)
         self.assertEqual(self.get()[0].status, 200)
 
+    def test_a_page_the_guard_served_may_call_back_to_its_own_address(self):
+        host = f"127.0.0.1:{self.server.server_port}"
+        if self.token:          # the token cases are TokenTest's; a callback needs the token like any request
+            return
+        self.assertEqual(self.get({"Host": host, "Origin": f"http://{host}"})[0].status, 200)
+        # The same name on another port, or another name, is a different origin.
+        self.assertEqual(self.get({"Host": host, "Origin": "http://127.0.0.1:1"})[0].status, 403)
+        self.assertEqual(self.get({"Host": host, "Origin": f"http://localhost:{self.server.server_port}"})[0].status, 403)
+
     def test_other_origins_are_refused(self):
         for origin in ("https://evil.example", "http://localhost:1420", "null"):
             self.assertEqual(self.get({"Origin": origin})[0].status, 403, origin)
